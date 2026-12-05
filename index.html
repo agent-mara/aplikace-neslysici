@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Znakový překladač</title>
+<meta name="description" content="Natočte člověka, který znakuje, a aplikace mu píše titulky. Funguje s jakýmkoli znakovým jazykem – znaky ji naučíte sami.">
+<meta name="theme-color" content="#16161a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23cf3a1d'/%3E%3Cpath d='M14 44h36M18 52h28' stroke='%23fff' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M26 36V14m6 22V10m6 26V14m6 22V20' stroke='%23fff' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <h1>Znakový překladač</h1>
+  <nav class="tabs" role="tablist" aria-label="Části aplikace">
+    <button role="tab" id="tab-talk" aria-selected="true" aria-controls="view-talk" data-view="talk">Rozhovor</button>
+    <button role="tab" id="tab-teach" aria-selected="false" aria-controls="view-teach" data-view="teach">Učit znaky <span id="sign-count" class="pill">0</span></button>
+  </nav>
+</header>
+
+<main class="layout">
+  <section class="stage" aria-label="Kamera a titulky">
+    <div class="screen" id="screen">
+      <video id="video" autoplay muted playsinline></video>
+      <canvas id="overlay"></canvas>
+
+      <div class="cover" id="cover">
+        <p class="cover-text">Namiřte kameru na člověka, který znakuje.<br>Dole se mu budou psát titulky.</p>
+        <button id="start" class="primary big">Zapnout kameru</button>
+        <p class="cover-status" id="load-status" aria-live="polite"></p>
+      </div>
+
+      <div class="countdown" id="countdown" hidden>
+        <p id="countdown-big"></p>
+        <p id="countdown-small"></p>
+        <button id="rec-done" class="ghost on-dark">Hotovo</button>
+      </div>
+
+      <div class="guess" id="guess" hidden>
+        <span>Vidím</span> <b id="guess-label"></b>
+        <i aria-hidden="true"><em id="guess-bar"></em></i>
+      </div>
+
+      <div class="subtitle" aria-live="polite"><p id="sub-text"></p></div>
+    </div>
+    <div class="stage-bar">
+      <button id="flip-cam" class="ghost" disabled>Přepnout kameru</button>
+      <button id="stop-cam" class="ghost" disabled>Vypnout</button>
+      <span id="fps" class="muted"></span>
+    </div>
+  </section>
+
+  <section class="panel" id="view-talk" role="tabpanel" aria-labelledby="tab-talk">
+    <div class="empty" id="talk-empty" hidden>
+      <h2>Nejdřív aplikaci naučte pár znaků</h2>
+      <p>Zatím nezná žádný znak. Pozná jen ty, které ji sami naučíte – proto funguje s českým, slovenským, americkým i jakýmkoli jiným znakovým jazykem.</p>
+      <button class="primary" data-goto="teach">Naučit první znak</button>
+    </div>
+
+    <div class="reply">
+      <h2>Odpověď slyšícího</h2>
+      <p class="muted">Řekněte nebo napište odpověď. Neslyšící si ji přečte velkým písmem.</p>
+      <div class="reply-row">
+        <button id="mic" class="primary" aria-pressed="false">Mluvit</button>
+        <form id="type-form" class="type-form">
+          <input id="type-input" type="text" placeholder="Nebo odpověď napište…" autocomplete="off" aria-label="Napsaná odpověď">
+          <button class="ghost" type="submit">Poslat</button>
+        </form>
+      </div>
+      <p id="mic-live" class="mic-live" aria-live="polite"></p>
+      <button id="reply-big" class="reply-big" hidden></button>
+    </div>
+
+    <div class="log-head">
+      <h2>Rozhovor</h2>
+      <button id="clear-log" class="link" hidden>Smazat</button>
+    </div>
+    <ol id="log" class="log"></ol>
+    <p id="log-empty" class="muted">Tady se objeví všechno, co kdo řekl – znakem i hlasem. Klepnutím na řádek ho zobrazíte velkým písmem.</p>
+
+    <details class="settings">
+      <summary>Nastavení</summary>
+      <label>Jazyk mluvené řeči
+        <select id="lang">
+          <option value="cs-CZ">Čeština</option>
+          <option value="sk-SK">Slovenčina</option>
+          <option value="en-US">English</option>
+          <option value="de-DE">Deutsch</option>
+          <option value="pl-PL">Polski</option>
+          <option value="uk-UA">Українська</option>
+          <option value="es-ES">Español</option>
+          <option value="fr-FR">Français</option>
+          <option value="it-IT">Italiano</option>
+          <option value="hu-HU">Magyar</option>
+        </select>
+      </label>
+      <label>Číst překlad nahlas
+        <select id="speak">
+          <option value="sentence">Celou větu, když znakující dá ruce dolů</option>
+          <option value="word">Každé slovo hned</option>
+          <option value="off">Nečíst</option>
+        </select>
+      </label>
+      <label>Citlivost rozpoznávání <output id="sens-out"></output>
+        <input type="range" id="sens" min="0.6" max="1.6" step="0.1">
+        <span class="range-ends"><span>Méně omylů</span><span>Pozná víc znaků</span></span>
+      </label>
+    </details>
+  </section>
+
+  <section class="panel" id="view-teach" role="tabpanel" aria-labelledby="tab-teach" hidden>
+    <h2>Naučte aplikaci znaky</h2>
+    <ol class="steps">
+      <li><b>Napište, co znak znamená.</b> Může to být slovo i celá věta.</li>
+      <li><b>Ukažte ho do kamery 5×.</b> Po každé ukázce dejte ruce dolů – nahrávání skončí samo.</li>
+      <li><b>Hotovo.</b> V Rozhovoru ho aplikace pozná a napíše.</li>
+    </ol>
+    <form id="add-form" class="add-form">
+      <input id="add-input" type="text" maxlength="60" placeholder="Co znak znamená, např. Děkuji" autocomplete="off" aria-label="Význam nového znaku">
+      <button class="primary" type="submit">Přidat znak</button>
+    </form>
+    <div class="chips" id="chips" aria-label="Návrhy prvních znaků"></div>
+    <p id="teach-msg" class="teach-msg" aria-live="polite"></p>
+    <ul id="sign-list" class="sign-list"></ul>
+
+    <div class="tools">
+      <div>
+        <button id="check" class="ghost">Zkontrolovat slovník</button>
+        <p id="check-out" class="check-out" aria-live="polite"></p>
+      </div>
+      <div class="io">
+        <button id="export" class="ghost">Uložit slovník do souboru</button>
+        <label class="ghost filebtn">Načíst slovník ze souboru<input type="file" id="import" accept=".json,application/json"></label>
+      </div>
+    </div>
+    <p class="note">Slovník se ukládá jen v tomto prohlížeči a nikam se neodesílá. Kamera se zpracovává přímo v zařízení. Nejlépe to funguje, když znaky ukazuje stejný člověk, který aplikaci učil. Aby aplikace rozuměla i jiným lidem, ať každý nahraje pár vlastních ukázek ke stejným znakům.</p>
+  </section>
+</main>
+
+<div class="bigtext" id="bigtext" role="dialog" aria-modal="true" aria-label="Text velkým písmem" hidden>
+  <p id="bigtext-p"></p>
+  <div class="bigtext-bar">
+    <button id="bigtext-rot" class="ghost">Otočit pro protějšek</button>
+    <button id="bigtext-close" class="primary">Zavřít</button>
+  </div>
+</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
