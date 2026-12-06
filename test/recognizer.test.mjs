@@ -1,6 +1,6 @@
 // Zkouška rozpoznávání na umělých (vymyšlených) znacích – bez kamery.
 // Spuštění:  node test/recognizer.test.mjs
-import { Recognizer, selfCheck, compactFrame } from '../recognizer.js';
+import { Recognizer, selfCheck, compactFrame, keepConsistent } from '../recognizer.js';
 
 let seed = 12345;
 const rnd = () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -89,3 +89,16 @@ console.log(`Věty přeložené přesně: ${exact}/${SENT}`);
 console.log(`Poznaná slova: ${wordsOk}/${wordsAll} (${(100 * wordsOk / wordsAll).toFixed(1)} %)`);
 console.log(`Slova navíc (omylem): ${extra}; neznámé znaky ukázány ${unknownShown}×, z toho omyl ve větě: ${falseOnUnknown}`);
 console.log(`Průměrný čas na okamžik: ${(evalMs / pushes).toFixed(2)} ms`);
+
+// Společný slovník: ukázka jiného znaku omylem pod stejným názvem se má vyřadit.
+let caught = 0, wrongDrop = 0;
+for (let n = 0; n < 40; n++) {
+  const [a, b] = [pick(signs), pick(signs)];
+  if (a === b) { n--; continue; }
+  const ex = Array.from({ length: 6 }, () => perform(a.def, 1.6).map(compactFrame));
+  const bad = perform(b.def).map(compactFrame);
+  const kept = keepConsistent([...ex, bad]);
+  if (!kept.includes(bad)) caught++;
+  wrongDrop += ex.filter((e) => !kept.includes(e)).length;
+}
+console.log(`Čištění společného slovníku: chybná ukázka vyřazena ${caught}/40×, dobrých ukázek vyřazeno omylem ${wrongDrop}/240`);

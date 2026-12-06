@@ -56,7 +56,7 @@
   <section class="panel" id="view-talk" role="tabpanel" aria-labelledby="tab-talk">
     <div class="empty" id="talk-empty" hidden>
       <h2>Nejdřív aplikaci naučte pár znaků</h2>
-      <p>Zatím nezná žádný znak. Pozná jen ty, které ji sami naučíte – proto funguje s českým, slovenským, americkým i jakýmkoli jiným znakovým jazykem.</p>
+      <p>Zatím nezná žádný znak. Naučte ji vlastní znaky, nebo použijte znaky, které do společného slovníku poslali ostatní. Funguje s českým, slovenským, americkým i jakýmkoli jiným znakovým jazykem.</p>
       <button class="primary" data-goto="teach">Naučit první znak</button>
     </div>
 
@@ -126,6 +126,29 @@
     <p id="teach-msg" class="teach-msg" aria-live="polite"></p>
     <ul id="sign-list" class="sign-list"></ul>
 
+    <section class="shared" aria-labelledby="shared-h">
+      <h2 id="shared-h">Společný slovník</h2>
+      <p class="muted">Znaky, které do aplikace poslali ostatní lidé – díky nim rozumí i bez učení. Znak se tu objeví, až ho pošlou aspoň 3 různí lidé. Každý znakuje trochu jinak, a tak pak aplikace pozná víc lidí.</p>
+      <label class="field">Znakový jazyk
+        <select id="sign-lang"></select>
+      </label>
+      <label class="check"><input type="checkbox" id="use-shared"> Používat znaky od ostatních</label>
+      <div class="shared-row">
+        <button id="shared-refresh" class="ghost">Stáhnout nové znaky</button>
+        <span id="shared-status" class="muted" aria-live="polite"></span>
+      </div>
+      <p id="shared-list" class="shared-list" hidden></p>
+      <div id="wanted-box" hidden>
+        <h3>Pomozte doplnit slovník</h3>
+        <p class="muted">Klepněte na slovo, ukažte znak 5× do kamery a pak ho pošlete. Číslo ukazuje, kolik lidí ho už poslalo.</p>
+        <div class="chips wanted" id="wanted"></div>
+      </div>
+      <div class="io">
+        <button id="share-all" class="ghost" hidden>Poslat všechny moje znaky</button>
+        <button id="delete-mine" class="link danger" hidden>Smazat moje příspěvky</button>
+      </div>
+    </section>
+
     <div class="tools">
       <div>
         <button id="check" class="ghost">Zkontrolovat slovník</button>
@@ -136,7 +159,7 @@
         <label class="ghost filebtn">Načíst slovník ze souboru<input type="file" id="import" accept=".json,application/json"></label>
       </div>
     </div>
-    <p class="note">Slovník se ukládá jen v tomto prohlížeči a nikam se neodesílá. Kamera se zpracovává přímo v zařízení. Nejlépe to funguje, když znaky ukazuje stejný člověk, který aplikaci učil. Aby aplikace rozuměla i jiným lidem, ať každý nahraje pár vlastních ukázek ke stejným znakům.</p>
+    <p class="note">Vaše znaky se ukládají jen v tomto prohlížeči. Nikam se neodesílají, dokud je sami nepošlete do společného slovníku – a i pak jen jako body rukou, nikdy video. Kamera se zpracovává přímo v zařízení. Nejlépe to funguje, když znaky ukazuje stejný člověk, který aplikaci učil. Aby aplikace rozuměla i jiným lidem, ať každý nahraje pár vlastních ukázek ke stejným znakům.</p>
   </section>
 </main>
 
@@ -145,6 +168,24 @@
   <div class="bigtext-bar">
     <button id="bigtext-rot" class="ghost">Otočit pro protějšek</button>
     <button id="bigtext-close" class="primary">Zavřít</button>
+  </div>
+</div>
+
+<div class="modal" id="consent" role="dialog" aria-modal="true" aria-labelledby="consent-h" hidden>
+  <div class="modal-box">
+    <h2 id="consent-h">Poslat znaky do společného slovníku?</h2>
+    <p>Pomůžete tím, aby aplikace rozuměla znakům i u lidí, kteří ji nic neučili.</p>
+    <ul>
+      <li><b>Odešle se:</b> význam znaku a pohyb rukou jako sada bodů – kostra prstů a poloha rukou vůči ramenům.</li>
+      <li><b>Neodešle se:</b> video, fotka, obličej, jméno ani místo, kde jste.</li>
+      <li>Ukázky budou sloužit všem uživatelům aplikace. Znak se ve společném slovníku objeví, až ho pošlou aspoň 3 různí lidé.</li>
+      <li>Své příspěvky můžete kdykoli smazat tlačítkem <b>Smazat moje příspěvky</b>.</li>
+    </ul>
+    <p class="muted">Posílejte jen znaky, které ukazujete vy sami, a jen se správným významem.</p>
+    <div class="modal-bar">
+      <button id="consent-no" class="ghost">Teď ne</button>
+      <button id="consent-yes" class="primary">Souhlasím, poslat</button>
+    </div>
   </div>
 </div>
 

@@ -151,6 +151,23 @@ export function calibrate(prepared) {
   return thr;
 }
 
+// Ze společného slovníku vyřadí ukázky, které se od ostatních ukázek stejného znaku
+// hodně liší (omyl, jiný znak pod stejným názvem). ex = pole ukázek (každá = pole okamžiků).
+export function keepConsistent(ex, factor = 2) {
+  const n = ex.length;
+  if (n < 4) return ex;
+  const d = Array.from({ length: n }, () => new Array(n).fill(0));
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) d[i][j] = d[j][i] = Math.min(matchEnd(ex[i], ex[j]).d, matchEnd(ex[j], ex[i]).d);
+  }
+  const typ = d.map((row, i) => median(row.filter((_, j) => j !== i)));
+  const fin = typ.filter(isFinite);
+  if (!fin.length) return ex;
+  const limit = median(fin) * factor + 0.05;
+  const keep = ex.filter((_, i) => typ[i] <= limit);
+  return keep.length >= 2 ? keep : ex;
+}
+
 // Kontrola slovníku: každou ukázku zkusí poznat podle ostatních ukázek.
 export async function selfCheck(signs) {
   const list = prepare(signs);

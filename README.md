@@ -3,8 +3,9 @@
 Webová aplikace pro rozhovor mezi neslyšícím a slyšícím člověkem.
 
 - **Znaky → text:** aplikaci naučíte vlastní znaky (každý 5× ukázat do kamery). Pak je při znakování pozná a píše je jako titulky pod video, případně je přečte nahlas. Protože se znaky učí uživatel sám, funguje s jakýmkoli znakovým jazykem.
+- **Společný slovník:** kdo chce, pošle své naučené znaky do společného slovníku – jen jako body rukou, nikdy video. Znak, který pošlou aspoň 3 různí lidé, se všem stáhne sám a aplikace mu pak rozumí i bez učení. Ukázky, které se od ostatních moc liší, se při stažení vyřadí. Data leží v Supabase; veřejný klíč v `shared.js` smí jen přidávat ukázky a číst hotový slovník.
 - **Řeč → text:** slyšící odpoví hlasem nebo napíše odpověď, neslyšící si ji přečte velkým písmem.
 
-Kamera se zpracovává přímo v zařízení (MediaPipe od Googlu), nic se neodesílá. Naučený slovník zůstává v prohlížeči; jde uložit do souboru a poslat dál.
+Kamera se zpracovává přímo v zařízení (MediaPipe od Googlu), video se nikam neodesílá. Naučený slovník zůstává v prohlížeči, dokud ho uživatel sám nepošle do společného slovníku; jde ho i uložit do souboru a poslat dál.
 
 Spuštění zkoušky rozpoznávání: `node test/recognizer.test.mjs`
