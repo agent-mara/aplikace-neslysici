@@ -116,3 +116,25 @@ revoke all on function public.delete_my_contributions(uuid) from public, anon, a
 revoke all on function public.contributions_guard() from public, anon, authenticated;
 grant execute on function public.shared_vocab(text, text[]) to anon, authenticated;
 grant execute on function public.delete_my_contributions(uuid) to anon, authenticated;
+
+-- ===== 2. část (7. 12. 2026): testovací skupiny a připomínky =====
+-- Testovací skupina (odkaz …/?skupina=kod): znak poslaný kýmkoli ze skupiny se ostatním ve skupině objeví hned.
+alter table public.contributions add column grp text check (grp ~ '^[a-z0-9]{6,24}$');
+grant insert (grp) on public.contributions to anon, authenticated;
+create index contributions_grp on public.contributions (grp, lang, label_key) where grp is not null and not hidden;
+
+-- shared_vocab(p_lang, p_wanted, p_group): bez skupiny jen veřejné znaky od aspoň 3 lidí,
+-- se skupinou navíc všechny znaky skupiny (stačí 1 člověk). Až 8 ukázek na znak, střídavě od různých lidí.
+-- (Plné znění funkce je v migraci test_groups_and_feedback v Supabase.)
+
+-- Připomínky testerů ('note'), opravy špatně poznaných slov ('fix': {from, to}) a denní čísla ('stats').
+create table public.feedback (
+  id bigint generated always as identity primary key,
+  created_at timestamptz not null default now(),
+  grp text check (grp ~ '^[a-z0-9]{6,24}$'),
+  contributor uuid not null,
+  kind text not null check (kind in ('note', 'fix', 'stats')),
+  body text check (char_length(body) <= 2000),
+  data jsonb check (data is null or octet_length(data::text) < 4000)
+);
+-- Jen přidávat (anon), číst smí jen správce. Ochrana proti zahlcení: 60 zpráv / 10 min na zařízení.

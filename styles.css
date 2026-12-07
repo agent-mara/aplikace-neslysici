@@ -151,6 +151,22 @@ h3 { font-size: 17px; margin: 18px 0 4px; }
 .chips.wanted button.mine { background: transparent; border-color: var(--line); color: var(--muted); }
 .shared .io { margin-top: 12px; }
 
+/* Testovací verze */
+.test-banner { max-width: 1240px; margin: 0 auto 14px; padding: 12px max(3vw, 16px); display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between;
+  background: color-mix(in srgb, var(--speech) 12%, var(--bg)); border-block: 2px solid var(--speech); }
+.test-banner p { margin: 0; flex: 1 1 320px; font-size: 15px; }
+.test-banner-acts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.base-box { background: var(--soft); border-radius: var(--radius); padding: 14px 16px 16px; margin: 12px 0 6px; }
+.base-box h3 { margin-top: 0; }
+.base-box p { font-size: 15px; }
+.countdown-acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.log .fix-btn { grid-column: 1 / -1; justify-self: start; min-height: 36px; padding: 2px 0; font-size: 14px; }
+.fix-words button.on { background: var(--accent); color: #fff; }
+.fix-form { margin: 10px 0 4px; }
+.settings > button { margin-top: 6px; }
+textarea { width: 100%; font: inherit; font-size: 16px; padding: 10px 14px; border: 2px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); resize: vertical; }
+textarea:focus { border-color: var(--ink); outline: none; }
+
 /* Okno se souhlasem */
 .modal { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.55); display: grid; place-items: center; padding: 16px; }
 .modal-box { background: var(--bg); color: var(--ink); border-radius: var(--radius); padding: 22px 22px 18px; max-width: 520px; width: 100%; max-height: calc(100vh - 32px); overflow-y: auto; box-shadow: 0 10px 40px rgba(0,0,0,.35); }
@@ -174,6 +190,9 @@ h3 { font-size: 17px; margin: 18px 0 4px; }
   .log { max-height: none; }
 }
 @media (max-width: 520px) {
+  .test-banner { padding-block: 8px; gap: 6px; }
+  .test-banner p { font-size: 14px; line-height: 1.4; }
+  .test-banner button { min-height: 38px; padding: 6px 14px; font-size: 15px; }
   .add-form, .type-form { flex-direction: column; }
   .log li { grid-template-columns: minmax(0, 1fr) auto; }
   .log .who { grid-column: 1 / -1; }

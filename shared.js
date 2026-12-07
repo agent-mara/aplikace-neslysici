@@ -58,9 +58,15 @@ async function post(path, body, headers = {}) {
   return r.json();
 }
 
+// Kód testovací skupiny z odkazu (…/?skupina=abc123). Ve skupině se znak objeví všem hned.
+export const validGroup = (g) => typeof g === 'string' && /^[a-z0-9]{6,24}$/.test(g);
+
 // Hotový slovník pro daný znakový jazyk + kolik lidí už poslalo hledaná slova.
-export const fetchShared = (lang, wantedKeys = []) => post('/rpc/shared_vocab', { p_lang: lang, p_wanted: wantedKeys });
-// rows: [{ lang, label, contributor, frames }]
+export const fetchShared = (lang, wantedKeys = [], group = null) =>
+  post('/rpc/shared_vocab', { p_lang: lang, p_wanted: wantedKeys, p_group: validGroup(group) ? group : null });
+// rows: [{ lang, label, contributor, frames, grp }]
 export const contribute = (rows) => post('/contributions', rows, { Prefer: 'return=minimal' });
+// Připomínka, oprava nebo souhrnná čísla od testera. kind: 'note' | 'fix' | 'stats'
+export const sendFeedback = (row) => post('/feedback', row, { Prefer: 'return=minimal' });
 // Smaže všechno, co bylo posláno z tohoto prohlížeče. Vrací počet smazaných ukázek.
 export const deleteMine = (contributor) => post('/rpc/delete_my_contributions', { p_contributor: contributor });

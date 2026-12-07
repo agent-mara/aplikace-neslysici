@@ -1,7 +1,7 @@
 // Znakový překladač – obrazovka, kamera, učení znaků, titulky a odpověď hlasem.
 import { FPS, makeFrame, compactFrame, Recognizer, selfCheck, keepConsistent } from './recognizer.js';
 import { load, save } from './store.js';
-import { SIGN_LANGS, WANTED, signLangFor, signKey, fetchShared, contribute, deleteMine } from './shared.js';
+import { SIGN_LANGS, WANTED, signLangFor, signKey, validGroup, fetchShared, contribute, sendFeedback, deleteMine } from './shared.js';
 
 const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21';
 const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
@@ -26,14 +26,22 @@ const el = {
   signLang: $('sign-lang'), useShared: $('use-shared'), sharedRefresh: $('shared-refresh'), sharedStatus: $('shared-status'),
   sharedList: $('shared-list'), wantedBox: $('wanted-box'), wanted: $('wanted'), shareAll: $('share-all'), deleteMine: $('delete-mine'),
   consent: $('consent'), consentYes: $('consent-yes'), consentNo: $('consent-no'),
+  sharedIntro: $('shared-intro'), baseBox: $('base-box'), baseStart: $('base-start'), baseInfo: $('base-info'),
+  recSkip: $('rec-skip'), talkMsg: $('talk-msg'),
+  banner: $('test-banner'), feedbackOpen: $('feedback-open'), feedbackOpen2: $('feedback-open2'), leaveGroup: $('leave-group'),
+  feedback: $('feedback'), feedbackForm: $('feedback-form'), feedbackText: $('feedback-text'), feedbackNo: $('feedback-no'), feedbackOut: $('feedback-out'),
+  fix: $('fix'), fixWords: $('fix-words'), fixStep2: $('fix-step2'), fixWrong: $('fix-wrong'), fixChoices: $('fix-choices'),
+  fixForm: $('fix-form'), fixInput: $('fix-input'), fixNone: $('fix-none'), fixClose: $('fix-close'),
   big: $('bigtext'), bigP: $('bigtext-p'), bigRot: $('bigtext-rot'), bigClose: $('bigtext-close'),
 };
 const ctx = el.canvas.getContext('2d');
 const recog = new Recognizer();
 const S = {
   vocab: { v: 1, signs: [] },
-  settings: { lang: 'cs-CZ', speak: 'sentence', sens: 1, signLang: '', useShared: true, shareOk: false },
-  shared: { lang: '', at: 0, min: 3, signs: [], overview: [] },   // stažený společný slovník
+  settings: { lang: 'cs-CZ', speak: 'sentence', sens: 1, signLang: '', useShared: true, shareOk: false, group: '' },
+  shared: { lang: '', group: '', at: 0, min: 3, signs: [], overview: [] },   // stažený společný slovník
+  session: null,                                    // průvodce nahráním základních slov
+  stats: { words: 0, fixes: 0, sentAt: 0 },         // jen čísla pro testovací skupinu, žádný obsah rozhovorů
   facing: 'user', models: null, stream: null, running: false, wake: null,
   rec: null, sentence: [], fresh: false, lastSentence: '', log: [],
   lastDetect: 0, lastPush: 0, lastVideoTime: -1, pose: null, n: 0, fpsT: 0, fpsN: 0,
@@ -131,6 +139,7 @@ el.flip.addEventListener('click', async () => {
 });
 el.stop.addEventListener('click', stopCam);
 function stopCam() {
+  if (S.session) endSession();
   if (S.rec) cancelRec();
   S.running = false; stopStream(); endSentence();
   el.cover.hidden = false; el.stop.disabled = true; el.flip.disabled = true; el.guess.hidden = true; el.fps.textContent = '';
@@ -178,23 +187,24 @@ function draw(hr, rest) {
 function onFrame(f) {
   if (S.rec) { recordFrame(f); return; }
   if (!recog.ready) { el.guess.hidden = true; return; }
-  for (const ev of recog.push(f)) { if (ev.type === 'word') addWord(ev.label); else endSentence(); }
+  for (const ev of recog.push(f)) { if (ev.type === 'word') addWord(ev); else endSentence(); }
   const g = recog.guess;
   el.guess.hidden = !g || !f.hands.length;
   if (g) { el.guessLabel.textContent = g.label; el.guessBar.style.width = Math.round(g.conf * 100) + '%'; }
 }
 
 /* ---------- Titulky ---------- */
-function addWord(w) {
-  S.sentence.push(w); S.fresh = true; renderSubtitle();
-  if (S.settings.speak === 'word') speak(w);
+function addWord(ev) {
+  S.sentence.push({ label: ev.label, frames: ev.frames || [] }); S.fresh = true; renderSubtitle();
+  S.stats.words++; saveStats();
+  if (S.settings.speak === 'word') speak(ev.label);
 }
+const sentenceText = (words) => cap(words.map((w) => w.label).join(' '));
 function endSentence() {
   if (!S.sentence.length) return;
-  let text = S.sentence.join(' ');
-  text = text.charAt(0).toUpperCase() + text.slice(1);
+  const words = S.sentence, text = sentenceText(words);
   S.sentence = []; S.lastSentence = text;
-  addLog('sign', text);
+  addLog('sign', text, words);
   if (S.settings.speak === 'sentence') speak(text);
   renderSubtitle();
 }
@@ -203,7 +213,7 @@ function renderSubtitle() {
   const p = el.sub;
   p.textContent = '';
   if (S.sentence.length) {
-    S.sentence.forEach((w, i) => p.append(span('word' + (S.fresh && i === S.sentence.length - 1 ? ' new' : ''), w), ' '));
+    S.sentence.forEach((w, i) => p.append(span('word' + (S.fresh && i === S.sentence.length - 1 ? ' new' : ''), w.label), ' '));
     S.fresh = false;
   } else if (S.lastSentence) p.append(span('old', S.lastSentence));
   else if (S.running && recog.ready) p.append(span('wait', 'Čekám na znaky…'));
@@ -266,17 +276,23 @@ function reply(text) { addLog('speech', text); el.replyBig.textContent = text; e
 el.replyBig.addEventListener('click', () => showBig(el.replyBig.textContent));
 
 /* ---------- Záznam rozhovoru ---------- */
-function addLog(who, text) { S.log.unshift({ who, text, at: new Date() }); if (S.log.length > 200) S.log.pop(); renderLog(); }
+function addLog(who, text, words = null) { S.log.unshift({ who, text, words, at: new Date() }); if (S.log.length > 200) S.log.pop(); renderLog(); }
 function renderLog() {
   el.log.innerHTML = S.log.map((e, i) => `<li class="${e.who}" data-i="${i}" tabindex="0" role="button">
     <span class="who">${e.who === 'sign' ? 'Znaky' : 'Odpověď'}</span><span class="txt">${esc(e.text)}</span>
-    <time>${e.at.toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' })}</time></li>`).join('');
+    <time>${e.at.toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' })}</time>
+    ${e.words && e.words.length ? '<button class="link fix-btn" data-fix>Špatně? Opravit</button>' : ''}</li>`).join('');
   el.logEmpty.hidden = S.log.length > 0;
   el.clearLog.hidden = !S.log.length;
 }
-function openLogItem(e) { const li = e.target.closest('li[data-i]'); if (li) showBig(S.log[+li.dataset.i].text); }
+function openLogItem(e) {
+  const li = e.target.closest('li[data-i]');
+  if (!li) return;
+  if (e.target.closest('[data-fix]')) openFix(S.log[+li.dataset.i]);
+  else showBig(S.log[+li.dataset.i].text);
+}
 el.log.addEventListener('click', openLogItem);
-el.log.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLogItem(e); } });
+el.log.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('[data-fix]')) { e.preventDefault(); openLogItem(e); } });
 el.clearLog.addEventListener('click', () => { S.log = []; S.lastSentence = ''; el.replyBig.hidden = true; renderLog(); renderSubtitle(); });
 
 /* ---------- Velké písmo ---------- */
@@ -365,28 +381,40 @@ async function recordExample(s) {
   const r = { sign: s, frames: [], phase: 'count', active: 0, quiet: 0, t0: 0, done: null };
   S.rec = r;
   recog.reset(); S.sentence = []; renderSubtitle(); renderSigns();
-  el.countdown.classList.remove('live'); el.countdown.hidden = false; el.recDone.textContent = 'Zrušit';
-  el.cdSmall.textContent = `Připravte se ukázat znak: ${s.label}`;
-  for (const n of [3, 2, 1]) { if (S.rec !== r) return; el.cdBig.textContent = n; await sleep(750); }
+  const ses = S.session, own = s.examples.filter((e) => !e.foreign).length;
+  el.countdown.classList.remove('live'); el.countdown.hidden = false;
+  el.recDone.textContent = ses ? 'Ukončit' : 'Zrušit';
+  el.recSkip.hidden = !ses;
+  el.cdSmall.textContent = (ses ? `Slovo ${ses.i + 1} z ${ses.words.length}, ukázka ${Math.min(own + 1, TARGET)} z ${TARGET}. ` : '')
+    + `Připravte se ukázat znak: ${s.label}`;
+  // Před první ukázkou znaku delší odpočet, před dalšími kratší.
+  for (const n of own ? [2, 1] : [3, 2, 1]) { if (S.rec !== r) return; el.cdBig.textContent = n; await sleep(own ? 600 : 750); }
   if (S.rec !== r) return;
   el.countdown.classList.add('live'); el.recDone.textContent = 'Hotovo';
-  el.cdBig.textContent = 'Nahrávám'; el.cdSmall.textContent = 'Ukažte znak';
+  el.cdBig.textContent = 'Nahrávám'; el.cdSmall.textContent = `Ukažte znak: ${s.label}`;
   r.phase = 'rec'; r.t0 = performance.now();
   const frames = await new Promise((res) => { r.done = res; });
   if (!frames) return;
   const clean = frames.filter((f) => f.hands.length).map(compactFrame);
   if (clean.length < 4) {
     msg('Ruce nebyly v kameře dost dlouho vidět. Zkuste to znovu – celé ruce v záběru a znak trochu pomaleji.', true);
+    if (S.session) { await sleep(1500); if (S.session && S.running && !S.rec) recordExample(s); }
     return;
   }
   s.examples.push({ frames: clean, at: Date.now() });
   if (s.examples.length > KEEP) s.examples.shift();
   await vocabChanged();
-  const n = s.examples.length;
+  const n = s.examples.filter((e) => !e.foreign).length;
   if (n < TARGET) {
     msg(`Uloženo ${n} z ${TARGET}. Za chvilku nahrajeme další ukázku „${s.label}“.`);
     await sleep(900);
     if (S.running && !S.rec) recordExample(s);
+  } else if (S.session) {
+    msg(`„${s.label}“ je hotové.`);
+    shareSigns([s], true);
+    S.session.i++; S.session.done++;
+    await sleep(1200);
+    nextSessionWord();
   } else {
     msg(`Znak „${s.label}“ je připravený (${n} ${ukazky(n)}). Vyzkoušejte ho – stačí ho ukázat do kamery.`
       + (sendable(s).length ? ' Pokud chcete, pošlete ho i do společného slovníku (tlačítko u znaku).' : ''));
@@ -415,8 +443,58 @@ function cancelRec() {
 }
 el.recDone.addEventListener('click', () => {
   if (!S.rec) return;
-  if (S.rec.phase === 'count') { cancelRec(); msg('Nahrávání je zrušené.'); } else endRec();
+  if (S.rec.phase !== 'count') endRec();
+  else if (S.session) endSession();
+  else { cancelRec(); msg('Nahrávání je zrušené.'); }
 });
+el.recSkip.addEventListener('click', () => {
+  if (!S.session) return;
+  cancelRec();
+  S.session.i++; S.session.skipped++;
+  nextSessionWord();
+});
+
+/* ---------- Průvodce: nahrát základní slova jedno po druhém ---------- */
+function baseWords() {
+  const done = new Set(S.shared.lang === S.settings.signLang ? S.shared.signs.map((x) => x.key) : []);
+  return (WANTED[S.settings.signLang] || []).filter((w) => {
+    const own = S.vocab.signs.find((x) => signKey(x.label) === signKey(w));
+    return !done.has(signKey(w)) && !(own && own.examples.filter((e) => !e.foreign).length >= TARGET);
+  });
+}
+async function startSession() {
+  const words = baseWords();
+  if (!words.length) { msg('Základní slova už jsou nahraná. Děkujeme!'); return; }
+  if (!S.running) { msg('Nejdřív nahoře zapněte kameru. Postavte se tak, aby byla vidět celá horní polovina těla.', true); el.start.focus(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  if (!(await askConsent())) { msg('Bez souhlasu s posíláním průvodce nespustím – nahrané znaky by se nedostaly k ostatním.'); return; }
+  S.session = { words, i: 0, done: 0, skipped: 0 };
+  renderShared();
+  nextSessionWord();
+}
+function nextSessionWord() {
+  const ses = S.session;
+  if (!ses) return;
+  if (!S.running) { endSession(); return; }
+  if (ses.i >= ses.words.length) { endSession(true); return; }
+  recordExample(addSign(ses.words[ses.i]));
+}
+function endSession(finished = false) {
+  const ses = S.session;
+  if (!ses) return;
+  S.session = null;
+  if (S.rec) cancelRec();
+  el.recSkip.hidden = true;
+  // Slova, ke kterým se nic nenahrálo, ze seznamu zase zmizí.
+  const keys = new Set(ses.words.map(signKey));
+  S.vocab.signs = S.vocab.signs.filter((x) => x.examples.length || !keys.has(signKey(x.label)));
+  vocabChanged();
+  msg(finished
+    ? `Hotovo! Nahráno ${ses.done} ${ses.done === 1 ? 'slovo' : ses.done <= 4 ? 'slova' : 'slov'}${ses.skipped ? `, přeskočeno ${ses.skipped}` : ''}. Teď je aplikace pozná i u ostatních.`
+    : `Průvodce je zastavený. Nahráno ${ses.done} z ${ses.words.length} slov – příště můžete pokračovat, kde jste skončili.`);
+  shareSigns(S.vocab.signs, true);
+  renderShared();
+}
+el.baseStart.addEventListener('click', startSession);
 
 /* ---------- Kontrola, uložení a načtení slovníku ---------- */
 el.check.addEventListener('click', async () => {
@@ -497,15 +575,27 @@ el.sens.addEventListener('input', () => { S.settings.sens = +el.sens.value; reco
 /* ---------- Společný slovník: posílání a stahování znaků od ostatních ---------- */
 // Znaky, které aplikace právě zná: vlastní + stažené od ostatních. U stejného slova se ukázky spojí
 // (vlastní jsou na konci, takže mají přednost).
+// Otisk ukázky – pozná, že stažená ukázka je naše vlastní, kterou jsme poslali (aby se nepočítala dvakrát).
+function fp(e) {
+  if (!e.fp) {
+    let t = 0;
+    for (const f of e.frames) for (const h of f.hands) t += h.s[3] + h.s[30] + h.s[60] + h.l[0] + h.l[1];
+    e.fp = e.frames.length + ':' + t.toFixed(2);
+  }
+  return e.fp;
+}
+const sharedFresh = () => S.shared.lang === S.settings.signLang && (S.shared.group || '') === (groupOrNull() || '');
 function activeSigns() {
   const own = S.vocab.signs, sh = S.shared;
-  if (!S.settings.useShared || sh.lang !== S.settings.signLang || !sh.signs.length) return own;
+  if (!S.settings.useShared || !sharedFresh() || !sh.signs.length) return own;
   const out = own.map((s) => ({ ...s }));
   const at = new Map(out.map((s, i) => [signKey(s.label), i]));
   for (const x of sh.signs) {
     const i = at.get(x.key);
-    if (i !== undefined) out[i].examples = [...x.examples, ...out[i].examples];
-    else out.push({ id: 'shared:' + x.key, label: x.label, examples: x.examples, shared: true });
+    if (i !== undefined) {
+      const mine = new Set(out[i].examples.map(fp));
+      out[i].examples = [...x.examples.filter((e) => !mine.has(fp(e))), ...out[i].examples];
+    } else out.push({ id: 'shared:' + x.key, label: x.label, examples: x.examples, shared: true });
   }
   return out;
 }
@@ -555,25 +645,30 @@ function askConsent() {
   });
 }
 
+const groupOrNull = () => (validGroup(S.settings.group) ? S.settings.group : null);
+const toRow = (s, e) => ({ lang: S.settings.signLang, label: s.label, contributor: contributorId(), frames: e.frames.slice(0, 60), grp: groupOrNull() });
+
 let sharing = false;
-async function shareSigns(list) {
-  if (sharing) return;
+// quiet = posílá se samo na pozadí (průvodce), zprávy jen při chybě.
+async function shareSigns(list, quiet = false) {
+  if (sharing) { if (quiet) setTimeout(() => shareSigns(list, quiet), 1500); return; }
   const todo = list.filter((s) => sendable(s).length && s.examples.filter((e) => !e.foreign).length >= 3);
-  if (!todo.length) { msg('Není co poslat. Do společného slovníku jdou znaky, které máte nahrané aspoň 3×.'); return; }
+  if (!todo.length) { if (!quiet) msg('Není co poslat. Do společného slovníku jdou znaky, které máte nahrané aspoň 3×.'); return; }
   if (!(await askConsent())) { msg('Nic se neposlalo.'); return; }
   sharing = true; el.shareAll.disabled = true;
   let sentEx = 0, sentSigns = 0;
   try {
     for (const s of todo) {
       const ex = sendable(s).slice(-KEEP);
-      msg(`Posílám „${s.label}“…`);
-      await contribute(ex.map((e) => ({ lang: S.settings.signLang, label: s.label, contributor: contributorId(), frames: e.frames.slice(0, 60) })));
+      if (!quiet) msg(`Posílám „${s.label}“…`);
+      await contribute(ex.map((e) => toRow(s, e)));
       ex.forEach((e) => { e.sent = true; });
       sentEx += ex.length; sentSigns++;
     }
-    msg(`Děkujeme! Posláno ${sentSigns} ${znaku(sentSigns)} (${sentEx} ${ukazek2(sentEx)}).`);
+    if (!quiet) msg(`Děkujeme! Posláno ${sentSigns} ${znaku(sentSigns)} (${sentEx} ${ukazek2(sentEx)}).`);
   } catch (e) {
-    msg((sentSigns ? `Posláno ${sentSigns} ${znaku(sentSigns)}, pak se to zastavilo: ` : '') + e.message, true);
+    msg((sentSigns ? `Posláno ${sentSigns} ${znaku(sentSigns)}, pak se to zastavilo: ` : 'Poslání se nepovedlo: ') + e.message
+      + (quiet ? ' Nahrané znaky zůstaly uložené, pošlete je později tlačítkem Poslat všechny moje znaky.' : ''), true);
   } finally {
     sharing = false; el.shareAll.disabled = false;
     await save('vocab', S.vocab);
@@ -587,11 +682,11 @@ async function refreshShared(manual = false, quiet = false) {
   if (fetching || !S.settings.useShared) return;
   fetching = true; el.sharedRefresh.disabled = true;
   if (!quiet) el.sharedStatus.textContent = 'Stahuji znaky od ostatních…';
-  const lang = S.settings.signLang;
+  const lang = S.settings.signLang, group = groupOrNull() || '';
   let err = null;
   try {
-    const d = await fetchShared(lang, (WANTED[lang] || []).map(signKey));
-    if (lang === S.settings.signLang) {
+    const d = await fetchShared(lang, (WANTED[lang] || []).map(signKey), group || null);
+    if (lang === S.settings.signLang && group === (groupOrNull() || '')) {
       const signs = [];
       for (const x of Array.isArray(d && d.signs) ? d.signs : []) {
         if (!x || typeof x.key !== 'string' || typeof x.label !== 'string') continue;
@@ -601,29 +696,37 @@ async function refreshShared(manual = false, quiet = false) {
       const overview = (Array.isArray(d && d.overview) ? d.overview : [])
         .filter((o) => o && typeof o.key === 'string')
         .map((o) => ({ key: o.key, label: typeof o.label === 'string' ? cap(o.label.trim().slice(0, 60)) : null, signers: +o.signers || 0 }));
-      S.shared = { lang, at: Date.now(), min: +(d && d.min) || 3, signs, overview };
+      S.shared = { lang, group, at: Date.now(), min: +(d && d.min) || 3, signs, overview };
       await save('shared', S.shared);
       recog.setVocab(activeSigns());
     }
   } catch (e) { err = e; }
   fetching = false; el.sharedRefresh.disabled = false;
-  if (lang !== S.settings.signLang) { refreshShared(manual, quiet); return; }   // mezitím se změnil jazyk
+  if (lang !== S.settings.signLang || group !== (groupOrNull() || '')) { refreshShared(manual, quiet); return; }   // mezitím se změnil jazyk
   renderSigns(); renderSubtitle();
   if (err && manual && !quiet) el.sharedStatus.textContent = err.message;
 }
 
 function renderShared() {
-  const sh = S.shared, lang = S.settings.signLang, on = S.settings.useShared;
-  const fresh = sh.lang === lang && sh.at;
+  const sh = S.shared, lang = S.settings.signLang, on = S.settings.useShared, grp = !!groupOrNull();
+  const fresh = sharedFresh() && sh.at;
   el.useShared.checked = on;
   el.sharedRefresh.hidden = !on;
+  el.sharedIntro.textContent = grp
+    ? 'Znaky, které poslali lidé z vaší testovací skupiny. Aplikace jim rozumí hned, bez učení. Znak se objeví všem ve skupině, jakmile ho kdokoli pošle – a čím víc lidí ho pošle, tím líp pozná každého.'
+    : 'Znaky, které do aplikace poslali ostatní lidé – díky nim rozumí i bez učení. Znak se tu objeví, až ho pošlou aspoň 3 různí lidé. Každý znakuje trochu jinak, a tak pak aplikace pozná víc lidí.';
   if (!fetching) {
     el.sharedStatus.textContent = !on ? 'Vypnuto – aplikace zná jen vaše vlastní znaky.'
       : !fresh ? 'Zatím nestaženo.'
       : sh.signs.length ? `Aplikace zná ${sh.signs.length} ${znaku(sh.signs.length)} od ostatních.`
       : sh.overview.some((o) => o.signers > 0) ? 'Zatím žádný znak neposlali aspoň 3 lidé. Pomozte ho doplnit – níže.'
-      : 'Pro tento znakový jazyk zatím nikdo nic neposlal. Buďte první!';
+      : 'Zatím nikdo nic neposlal. Buďte první – níže.';
   }
+  const left = baseWords().length;
+  el.baseBox.hidden = !on || !(WANTED[lang] || []).length || (!left && !S.session);
+  el.baseStart.disabled = !!S.session;
+  const started = (WANTED[lang] || []).some((w) => S.vocab.signs.some((x) => signKey(x.label) === signKey(w) && x.examples.some((e) => !e.foreign)));
+  el.baseStart.textContent = S.session ? 'Průvodce běží…' : started ? `Pokračovat v nahrávání (zbývá ${left})` : `Nahrát základní slova (${left})`;
   el.sharedList.textContent = on && fresh && sh.signs.length ? sh.signs.map((x) => x.label).join(' · ') : '';
   el.sharedList.hidden = !el.sharedList.textContent;
 
@@ -639,7 +742,7 @@ function renderShared() {
     .sort((a, b) => b.n - a.n)
     .slice(0, 40);
   el.wanted.innerHTML = list.map((it) => `<button type="button" data-chip="${esc(it.label)}"${it.sent ? ' class="mine"' : ''}>
-    ${it.sent ? '✓' : '+'} ${esc(it.label)} <small>${fresh ? `${it.n}/${sh.min}` : ''}</small></button>`).join('');
+    ${it.sent ? '✓' : '+'} ${esc(it.label)} <small>${fresh && sh.min > 1 ? `${it.n}/${sh.min}` : ''}</small></button>`).join('');
   el.wantedBox.hidden = !list.length;
 
   el.shareAll.hidden = !S.vocab.signs.some((s) => sendable(s).length && s.examples.filter((e) => !e.foreign).length >= 3);
@@ -673,10 +776,115 @@ el.deleteMine.addEventListener('click', async () => {
   el.deleteMine.disabled = false;
 });
 
+/* ---------- Oprava špatně poznaného slova ---------- */
+// Tester klepne na slovo, které aplikace napsala špatně, a vybere, co znak opravdu znamenal.
+// Úsek z kamery se uloží jako nová ukázka správného znaku – aplikace se tak zlepšuje používáním.
+let fixing = null;
+function talkMsg(t, err = false) { el.talkMsg.textContent = t; el.talkMsg.classList.toggle('err', err); }
+function openFix(entry) {
+  fixing = { entry, idx: -1, back: document.activeElement };
+  el.fixWords.innerHTML = entry.words.map((w, i) => `<button type="button" data-w="${i}">${esc(w.label)}</button>`).join('');
+  el.fixStep2.hidden = true; el.fixInput.value = '';
+  el.fix.hidden = false;
+  const first = el.fixWords.querySelector('button');
+  (entry.words.length === 1 && first ? (pickWrong(0), el.fixInput) : first || el.fixClose).focus();
+}
+function closeFix() { el.fix.hidden = true; const b = fixing && fixing.back; fixing = null; if (b && b.focus) b.focus(); }
+function pickWrong(i) {
+  fixing.idx = i;
+  el.fixWords.querySelectorAll('button').forEach((b) => b.classList.toggle('on', +b.dataset.w === i));
+  el.fixWrong.textContent = fixing.entry.words[i].label;
+  const labels = [...new Set(activeSigns().filter((s) => s.examples.length).map((s) => s.label))]
+    .filter((l) => signKey(l) !== signKey(fixing.entry.words[i].label))
+    .sort((a, b) => a.localeCompare(b, 'cs'));
+  el.fixChoices.innerHTML = labels.map((l) => `<button type="button" data-to="${esc(l)}">${esc(l)}</button>`).join('');
+  el.fixStep2.hidden = false;
+}
+async function applyFix(to) {
+  if (!fixing || fixing.idx < 0) return;
+  const { entry, idx } = fixing, w = entry.words[idx], from = w.label;
+  closeFix();
+  if (to) entry.words[idx] = { label: to, frames: w.frames };
+  else entry.words.splice(idx, 1);
+  entry.text = entry.words.length ? sentenceText(entry.words) : '(nic)';
+  if (!entry.words.length) entry.words = null;
+  if (S.lastSentence && S.log[0] === entry) S.lastSentence = entry.text;
+  renderLog(); renderSubtitle();
+  S.stats.fixes++; saveStats();
+  if (groupOrNull()) sendFeedback({ grp: groupOrNull(), contributor: contributorId(), kind: 'fix', data: { from, to: to || null, lang: S.settings.signLang } }).catch(() => {});
+  if (!to) { talkMsg(`Opraveno: „${from}“ nebyl žádný znak.`); return; }
+  const clean = (w.frames || []).filter((f) => f.hands.length).map(compactFrame);
+  if (clean.length < 4) { talkMsg(`Opraveno na „${to}“. Ukázka byla moc krátká, aby se z ní aplikace mohla učit.`); return; }
+  const s = addSign(to), e = { frames: clean, at: Date.now(), fix: true };
+  s.examples.push(e);
+  if (s.examples.length > KEEP) s.examples.shift();
+  await vocabChanged();
+  // Se souhlasem se oprava hned pošle i ostatním (jen body rukou).
+  if (S.settings.shareOk) {
+    try { await contribute([toRow(s, e)]); e.sent = true; await save('vocab', S.vocab); renderSigns(); } catch {}
+  }
+  talkMsg(`Opraveno na „${to}“. Aplikace si tu ukázku zapamatovala${e.sent ? ' a poslala ji i ostatním' : ''}.`);
+}
+el.fixWords.addEventListener('click', (e) => { const b = e.target.closest('[data-w]'); if (b) pickWrong(+b.dataset.w); });
+el.fixChoices.addEventListener('click', (e) => { const b = e.target.closest('[data-to]'); if (b) applyFix(b.dataset.to); });
+el.fixForm.addEventListener('submit', (e) => { e.preventDefault(); const t = el.fixInput.value.trim().replace(/\s+/g, ' ').slice(0, 60); if (t) applyFix(t); });
+el.fixNone.addEventListener('click', () => applyFix(null));
+el.fixClose.addEventListener('click', closeFix);
+
+/* ---------- Připomínky testerů ---------- */
+function openFeedback() { el.feedbackOut.textContent = ''; el.feedback.hidden = false; el.feedbackText.focus(); }
+function closeFeedback() { el.feedback.hidden = true; }
+el.feedbackOpen.addEventListener('click', openFeedback);
+el.feedbackOpen2.addEventListener('click', openFeedback);
+el.feedbackNo.addEventListener('click', closeFeedback);
+el.feedbackForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const body = el.feedbackText.value.trim().slice(0, 2000);
+  if (!body) { el.feedbackText.focus(); return; }
+  const btn = el.feedbackForm.querySelector('[type=submit]');
+  btn.disabled = true; el.feedbackOut.textContent = 'Posílám…';
+  try {
+    await sendFeedback({ grp: groupOrNull(), contributor: contributorId(), kind: 'note', body,
+      data: { lang: S.settings.signLang, signs: activeSigns().filter((s) => s.examples.length).length, words: S.stats.words, fixes: S.stats.fixes, w: innerWidth } });
+    el.feedbackText.value = ''; el.feedbackOut.textContent = 'Děkujeme, připomínka je odeslaná.';
+    setTimeout(closeFeedback, 1600);
+  } catch (err) { el.feedbackOut.textContent = err.message; }
+  btn.disabled = false;
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (!el.feedback.hidden) closeFeedback();
+  if (!el.fix.hidden) closeFix();
+});
+
+/* ---------- Testovací skupina ---------- */
+function renderGroup() {
+  el.banner.hidden = !groupOrNull();
+}
+el.leaveGroup.addEventListener('click', () => {
+  if (!confirm('Opustit testovací skupinu? Aplikace pak bude používat jen veřejný společný slovník.')) return;
+  S.settings.group = ''; saveSettings(); renderGroup();
+  recog.setVocab(activeSigns()); renderSigns(); renderSubtitle();
+  refreshShared(true);
+});
+function saveStats() { try { localStorage.setItem('zp-stats', JSON.stringify(S.stats)); } catch {} }
+// Jednou denně pošle testovací skupina souhrnná čísla (kolik slov aplikace poznala a kolik se opravovalo).
+function sendStats() {
+  if (!groupOrNull() || Date.now() - S.stats.sentAt < 20 * 3600e3 || !(S.stats.words || S.stats.fixes)) return;
+  sendFeedback({ grp: groupOrNull(), contributor: contributorId(), kind: 'stats',
+    data: { words: S.stats.words, fixes: S.stats.fixes, lang: S.settings.signLang, signs: activeSigns().filter((s) => s.examples.length).length, own: S.vocab.signs.length } })
+    .then(() => { S.stats.sentAt = Date.now(); saveStats(); }).catch(() => {});
+}
+
 /* ---------- Udržet displej rozsvícený, dokud běží kamera ---------- */
 async function requestWake() { try { if ('wakeLock' in navigator) S.wake = await navigator.wakeLock.request('screen'); } catch {} }
 function releaseWake() { try { if (S.wake) S.wake.release(); } catch {} S.wake = null; }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.running) requestWake(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (S.running) requestWake();
+  // V testovací skupině přibývají znaky rychle – po návratu do aplikace je dotáhnout.
+  if (groupOrNull() && S.settings.useShared && Date.now() - S.shared.at > 30 * 60e3) refreshShared(false, true);
+});
 
 /* ---------- Start ---------- */
 (async () => {
@@ -687,6 +895,11 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
     const opt = [...el.lang.options].find((o) => o.value.toLowerCase() === nav || o.value.slice(0, 2).toLowerCase() === nav.slice(0, 2));
     if (opt) S.settings.lang = opt.value;
   }
+  // Odkaz pro testovací skupinu: …/?skupina=kod
+  const g = new URLSearchParams(location.search).get('skupina');
+  if (g !== null && validGroup(g.toLowerCase())) { S.settings.group = g.toLowerCase(); saveSettings(); }
+  try { Object.assign(S.stats, JSON.parse(localStorage.getItem('zp-stats') || '{}')); } catch {}
+  renderGroup();
   el.lang.value = S.settings.lang; el.speak.value = S.settings.speak; el.sens.value = S.settings.sens;
   recog.sens = S.settings.sens; sensText();
   el.signLang.innerHTML = SIGN_LANGS.map(([code, name]) => `<option value="${code}">${esc(name)}</option>`).join('');
@@ -698,6 +911,8 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
   if (sh && Array.isArray(sh.signs) && Array.isArray(sh.overview)) S.shared = sh;
   recog.setVocab(activeSigns());
   renderSigns(); renderLog(); renderSubtitle(); micUi();
-  // Společný slovník se obnoví sám nejvýš jednou za 6 hodin.
-  if (S.settings.useShared && (S.shared.lang !== S.settings.signLang || Date.now() - S.shared.at > 6 * 3600e3)) refreshShared();
+  // Společný slovník se obnoví sám nejvýš jednou za 6 hodin (v testovací skupině každou hodinu).
+  const maxAge = groupOrNull() ? 3600e3 : 6 * 3600e3;
+  if (S.settings.useShared && (!sharedFresh() || Date.now() - S.shared.at > maxAge)) refreshShared();
+  sendStats();
 })();

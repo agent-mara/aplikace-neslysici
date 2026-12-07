@@ -21,6 +21,14 @@
   </nav>
 </header>
 
+<div class="test-banner" id="test-banner" hidden>
+  <p><b>Testovací verze.</b> Znaky, které pošle kdokoli z vaší skupiny, se ostatním objeví hned. Když aplikace napíše něco špatně, klepněte v Rozhovoru na <i>Špatně? Opravit</i>.</p>
+  <div class="test-banner-acts">
+    <button id="feedback-open" class="primary">Napsat připomínku</button>
+    <button id="leave-group" class="link">Opustit skupinu</button>
+  </div>
+</div>
+
 <main class="layout">
   <section class="stage" aria-label="Kamera a titulky">
     <div class="screen" id="screen">
@@ -36,7 +44,10 @@
       <div class="countdown" id="countdown" hidden>
         <p id="countdown-big"></p>
         <p id="countdown-small"></p>
-        <button id="rec-done" class="ghost on-dark">Hotovo</button>
+        <div class="countdown-acts">
+          <button id="rec-skip" class="ghost on-dark" hidden>Přeskočit slovo</button>
+          <button id="rec-done" class="ghost on-dark">Hotovo</button>
+        </div>
       </div>
 
       <div class="guess" id="guess" hidden>
@@ -78,6 +89,7 @@
       <h2>Rozhovor</h2>
       <button id="clear-log" class="link" hidden>Smazat</button>
     </div>
+    <p id="talk-msg" class="teach-msg" aria-live="polite"></p>
     <ol id="log" class="log"></ol>
     <p id="log-empty" class="muted">Tady se objeví všechno, co kdo řekl – znakem i hlasem. Klepnutím na řádek ho zobrazíte velkým písmem.</p>
 
@@ -108,6 +120,7 @@
         <input type="range" id="sens" min="0.6" max="1.6" step="0.1">
         <span class="range-ends"><span>Méně omylů</span><span>Pozná víc znaků</span></span>
       </label>
+      <button id="feedback-open2" class="ghost">Napsat připomínku k aplikaci</button>
     </details>
   </section>
 
@@ -128,7 +141,12 @@
 
     <section class="shared" aria-labelledby="shared-h">
       <h2 id="shared-h">Společný slovník</h2>
-      <p class="muted">Znaky, které do aplikace poslali ostatní lidé – díky nim rozumí i bez učení. Znak se tu objeví, až ho pošlou aspoň 3 různí lidé. Každý znakuje trochu jinak, a tak pak aplikace pozná víc lidí.</p>
+      <p class="muted" id="shared-intro"></p>
+      <div class="base-box" id="base-box" hidden>
+        <h3>Nahrát základní slova</h3>
+        <p id="base-info">Průvodce vám postupně ukáže 30 nejběžnějších slov (Ahoj, Děkuji, Pomoc…). Každé ukažte 5× do kamery – nahrávání se spouští samo. Trvá to asi 15 minut a stačí, když to udělá jeden člověk, který znakuje. Slovo, které neznáte, přeskočte.</p>
+        <button id="base-start" class="primary">Nahrát základní slova</button>
+      </div>
       <label class="field">Znakový jazyk
         <select id="sign-lang"></select>
       </label>
@@ -178,7 +196,7 @@
     <ul>
       <li><b>Odešle se:</b> význam znaku a pohyb rukou jako sada bodů – kostra prstů a poloha rukou vůči ramenům.</li>
       <li><b>Neodešle se:</b> video, fotka, obličej, jméno ani místo, kde jste.</li>
-      <li>Ukázky budou sloužit všem uživatelům aplikace. Znak se ve společném slovníku objeví, až ho pošlou aspoň 3 různí lidé.</li>
+      <li>Ukázky budou sloužit ostatním uživatelům aplikace. Ve veřejném slovníku se znak objeví, až ho pošlou aspoň 3 různí lidé, v testovací skupině hned.</li>
       <li>Své příspěvky můžete kdykoli smazat tlačítkem <b>Smazat moje příspěvky</b>.</li>
     </ul>
     <p class="muted">Posílejte jen znaky, které ukazujete vy sami, a jen se správným významem.</p>
@@ -187,6 +205,37 @@
       <button id="consent-yes" class="primary">Souhlasím, poslat</button>
     </div>
   </div>
+</div>
+
+<div class="modal" id="fix" role="dialog" aria-modal="true" aria-labelledby="fix-h" hidden>
+  <div class="modal-box">
+    <h2 id="fix-h">Co aplikace napsala špatně?</h2>
+    <p class="muted">Klepněte na slovo, které nesedí.</p>
+    <div class="chips fix-words" id="fix-words"></div>
+    <div id="fix-step2" hidden>
+      <p>Co znak „<b id="fix-wrong"></b>“ opravdu znamenal?</p>
+      <div class="chips" id="fix-choices"></div>
+      <form id="fix-form" class="add-form fix-form">
+        <input id="fix-input" type="text" maxlength="60" placeholder="Nebo napište správný význam" autocomplete="off" aria-label="Správný význam znaku">
+        <button class="primary" type="submit">Uložit</button>
+      </form>
+      <button id="fix-none" class="link">Nebyl to žádný znak</button>
+    </div>
+    <div class="modal-bar"><button id="fix-close" class="ghost">Zavřít</button></div>
+  </div>
+</div>
+
+<div class="modal" id="feedback" role="dialog" aria-modal="true" aria-labelledby="feedback-h" hidden>
+  <form class="modal-box" id="feedback-form">
+    <h2 id="feedback-h">Připomínka k aplikaci</h2>
+    <p class="muted">Co funguje, co ne, co vám chybí? Pište klidně krátce. Neuvádějte prosím jména ani kontakty.</p>
+    <textarea id="feedback-text" rows="6" maxlength="2000" aria-label="Text připomínky"></textarea>
+    <p id="feedback-out" class="teach-msg" aria-live="polite"></p>
+    <div class="modal-bar">
+      <button type="button" id="feedback-no" class="ghost">Zrušit</button>
+      <button type="submit" class="primary">Poslat</button>
+    </div>
+  </form>
 </div>
 
 <script type="module" src="app.js"></script>

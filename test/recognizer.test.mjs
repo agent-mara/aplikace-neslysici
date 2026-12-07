@@ -56,6 +56,7 @@ const empty = { hands: [] };
 
 let exact = 0, wordsOk = 0, wordsAll = 0, extra = 0, falseOnUnknown = 0, unknownShown = 0, evalMs = 0, pushes = 0;
 const SENT = 60;
+const segLens = [];
 for (let n = 0; n < SENT; n++) {
   const words = Array.from({ length: 2 + Math.floor(rnd() * 4) }, () => pick(signs));
   const stream = [];
@@ -73,7 +74,7 @@ for (let n = 0; n < SENT; n++) {
   const got = [];
   for (const f of stream) {
     const a = performance.now();
-    for (const ev of rec.push(f)) if (ev.type === 'word') got.push(ev.label);
+    for (const ev of rec.push(f)) if (ev.type === 'word') { got.push(ev.label); segLens.push(ev.frames.length); }
     evalMs += performance.now() - a; pushes++;
   }
   const want = expect.filter(Boolean);
@@ -89,6 +90,8 @@ console.log(`Věty přeložené přesně: ${exact}/${SENT}`);
 console.log(`Poznaná slova: ${wordsOk}/${wordsAll} (${(100 * wordsOk / wordsAll).toFixed(1)} %)`);
 console.log(`Slova navíc (omylem): ${extra}; neznámé znaky ukázány ${unknownShown}×, z toho omyl ve větě: ${falseOnUnknown}`);
 console.log(`Průměrný čas na okamžik: ${(evalMs / pushes).toFixed(2)} ms`);
+segLens.sort((a, b) => a - b);
+console.log(`Délka uloženého úseku u poznaného slova: nejméně ${segLens[0]}, typicky ${segLens[segLens.length >> 1]} okamžiků (znak má 8–25)`);
 
 // Společný slovník: ukázka jiného znaku omylem pod stejným názvem se má vyřadit.
 let caught = 0, wrongDrop = 0;

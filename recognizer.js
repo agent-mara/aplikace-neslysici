@@ -231,9 +231,9 @@ export class Recognizer {
   }
   _scores() {
     return this.signs.map((s) => {
-      let d = Infinity;
-      for (const t of s.ex) { const r = matchEnd(t, this.buf); if (r.d < d) d = r.d; }
-      return { s, d };
+      let d = Infinity, start = -1;
+      for (const t of s.ex) { const r = matchEnd(t, this.buf); if (r.d < d) { d = r.d; start = r.start; } }
+      return { s, d, start };
     }).sort((a, b) => a.d - b.d);
   }
   _evaluate() {
@@ -250,19 +250,22 @@ export class Recognizer {
     }
     const p = this.pending;
     if (p) {
-      if (ok && cand.s === p.s && cand.d < p.d) { p.d = cand.d; p.end = this.id; p.wait = 0; }
+      if (ok && cand.s === p.s && cand.d < p.d) { p.d = cand.d; p.end = this.id; p.from = this._idAt(cand.start); p.wait = 0; }
       else p.wait++;
       if (p.wait >= 2 || (ok && cand.s !== p.s)) return this._emit();
       return null;
     }
-    if (ok) this.pending = { s: cand.s, d: cand.d, end: this.id, wait: 0 };
+    if (ok) this.pending = { s: cand.s, d: cand.d, end: this.id, from: this._idAt(cand.start), wait: 0 };
     return null;
   }
+  _idAt(i) { const f = this.buf[Math.max(0, i)]; return f ? f.id : 0; }
   _emit() {
     const p = this.pending;
     this.pending = null;
+    // Okamžiky, ve kterých byl znak ukázán – kdyby se aplikace spletla, dají se uložit jako správná ukázka.
+    const frames = this.buf.filter((f) => f.id >= p.from && f.id <= p.end).map((f) => ({ hands: f.hands }));
     this.buf = this.buf.filter((f) => f.id > p.end);
     this.off.add(p.s.id);
-    return { type: 'word', id: p.s.id, label: p.s.label, d: p.d, conf: confidence(p.d, this.thr[p.s.id] * this.sens) };
+    return { type: 'word', id: p.s.id, label: p.s.label, d: p.d, conf: confidence(p.d, this.thr[p.s.id] * this.sens), frames };
   }
 }
